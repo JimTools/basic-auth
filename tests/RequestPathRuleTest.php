@@ -188,6 +188,9 @@ class RequestPathRuleTest extends TestCase
         self::assertSame($expected, $rule($request));
     }
 
+    /**
+     * @return array<array-key,array{0:string, 1:bool}>
+     */
     public static function encodedProvider(): array
     {
         return [

@@ -1,0 +1,25 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Parameter \#1 \$value of method SplDoublyLinkedList\<Tuupola\\Middleware\\HttpBasicAuthentication\\RuleInterface\>\:\:push\(\) expects Tuupola\\Middleware\\HttpBasicAuthentication\\RuleInterface, callable\(\)\: mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/HttpBasicAuthentication.php
+
+		-
+			message: '#^Property Tuupola\\Middleware\\HttpBasicAuthentication\:\:\$options \(array\{secure\: bool, relaxed\: array\<string\>, users\: array\<string, string\>\|null, path\: list\<string\>\|null, ignore\: list\<string\>\|null, rules\?\: SplStack\<Tuupola\\Middleware\\HttpBasicAuthentication\\RuleInterface\>, realm\: string, authenticator\: Tuupola\\Middleware\\HttpBasicAuthentication\\AuthenticatorInterface\|null, before\: mixed, after\: mixed, error\: mixed\}\) does not accept non\-empty\-array\<lowercase\-string&non\-falsy\-string, mixed\>\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/HttpBasicAuthentication.php
+
+		-
+			message: '#^Cannot call method getAttribute\(\) on PDO\|null\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: src/HttpBasicAuthentication/PdoAuthenticator.php
+
+		-
+			message: '#^Cannot call method prepare\(\) on PDO\|null\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: src/HttpBasicAuthentication/PdoAuthenticator.php
