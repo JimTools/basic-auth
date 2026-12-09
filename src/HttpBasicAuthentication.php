@@ -37,14 +37,27 @@ use RuntimeException;
 use SplStack;
 use Tuupola\Http\Factory\ResponseFactory;
 use Tuupola\Middleware\HttpBasicAuthentication\ArrayAuthenticator;
+use Tuupola\Middleware\HttpBasicAuthentication\AuthenticatorInterface;
 use Tuupola\Middleware\HttpBasicAuthentication\RequestMethodRule;
 use Tuupola\Middleware\HttpBasicAuthentication\RequestPathRule;
 use Tuupola\Middleware\HttpBasicAuthentication\RuleInterface;
 
 /**
- * @see       https://github.com/tuupola/slim-basic-auth
+ * @phpstan-import-type User from AuthenticatorInterface
  *
- * @license   https://www.opensource.org/licenses/mit-license.php
+ * @phpstan-type Options array{
+ *      secure?: bool,
+ *      relaxed?: string[],
+ *      users?: User|null,
+ *      path?:  list<string>|null,
+ *      ignore?: list<string>|null,
+ *      rules?: SplStack<RuleInterface>,
+ *      realm?: string,
+ *      authenticator?: AuthenticatorInterface,
+ *      before?: Closure(ServerRequestInterface,array<array-key,mixed>):ServerRequestInterface|mixed,
+ *      after?: Closure(ResponseInterface,array<array-key,mixed>):ResponseInterface|mixed,
+ *      error?: Closure(ResponseInterface,array<array-key,mixed>):ResponseInterface|mixed,
+ *  }
  */
 final class HttpBasicAuthentication implements MiddlewareInterface
 {
@@ -53,12 +66,24 @@ final class HttpBasicAuthentication implements MiddlewareInterface
     /**
      * @var SplStack<RuleInterface>
      */
-    private $rules;
+    private SplStack $rules;
 
     /**
-     * @var mixed[]
+     * @var array{
+     *       secure: bool,
+     *       relaxed: string[],
+     *       users: null|User,
+     *       path:  null|list<string>,
+     *       ignore: null|list<string>,
+     *       rules?: SplStack<RuleInterface>,
+     *       realm: string,
+     *       authenticator: null|AuthenticatorInterface,
+     *       before: Closure(ServerRequestInterface,array<array-key,mixed>):ServerRequestInterface|mixed,
+     *       after: Closure(ResponseInterface,array<array-key,mixed>):ResponseInterface|mixed,
+     *       error: Closure(ResponseInterface,array<array-key,mixed>):ResponseInterface|mixed,
+     *   }
      */
-    private $options = [
+    private array $options = [
         'secure' => true,
         'relaxed' => ['localhost', '127.0.0.1'],
         'users' => null,
@@ -72,7 +97,7 @@ final class HttpBasicAuthentication implements MiddlewareInterface
     ];
 
     /**
-     * @param mixed[] $options
+     * @param Options $options
      */
     public function __construct(array $options = [])
     {
@@ -100,7 +125,7 @@ final class HttpBasicAuthentication implements MiddlewareInterface
         if (null !== $this->options['path']) {
             $this->rules->push(new RequestPathRule([
                 'path' => $this->options['path'],
-                'ignore' => $this->options['ignore'],
+                'ignore' => $this->options['ignore'] ?? [],
             ]));
         }
 
@@ -118,7 +143,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
     {
         $host = $request->getUri()->getHost();
         $scheme = $request->getUri()->getScheme();
-        $server_params = $request->getServerParams();
 
         // If rules say we should not authenticate call next and return.
         if (false === $this->shouldAuthenticate($request)) {
@@ -127,11 +151,11 @@ final class HttpBasicAuthentication implements MiddlewareInterface
 
         // HTTP allowed only if secure is false or server is in relaxed array.
         if ('https' !== $scheme && true === $this->options['secure']) {
-            $allowedHost = in_array($host, $this->options['relaxed']);
+            $allowedHost = in_array($host, $this->options['relaxed'], true);
 
             // if 'headers' is in the 'relaxed' key, then we check for forwarding
             $allowedForward = false;
-            if (in_array('headers', $this->options['relaxed'])) {
+            if (in_array('headers', $this->options['relaxed'], true)) {
                 if (
                     $request->getHeaderLine('X-Forwarded-Proto') === 'https'
                     && $request->getHeaderLine('X-Forwarded-Port') === '443'
@@ -164,7 +188,7 @@ final class HttpBasicAuthentication implements MiddlewareInterface
         }
 
         // Check if user authenticates.
-        if (false === $this->options['authenticator']($params)) {
+        if (is_callable($this->options['authenticator']) && false === $this->options['authenticator']($params)) {
             // Set response headers before giving it to error callback
             $response = (new ResponseFactory())
                 ->createResponse(401)
@@ -235,7 +259,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
     {
         $new = clone $this;
         $new->rules = clone $this->rules;
-        // @phpstan-ignore-next-line
         $new->rules->push($callable);
 
         return $new;
@@ -244,7 +267,7 @@ final class HttpBasicAuthentication implements MiddlewareInterface
     /**
      * Hydrate all options from given array.
      *
-     * @param mixed[] $data
+     * @param Options $data
      */
     private function hydrate(array $data = []): void
     {
@@ -255,8 +278,7 @@ final class HttpBasicAuthentication implements MiddlewareInterface
             $method = str_replace(' ', '', $method);
             if (method_exists($this, $method)) {
                 // Try to use setter
-                // @phpstan-ignore-next-line
-                call_user_func([$this, $method], $value);
+                $this->{$method}($value);
             } else {
                 // Or fallback to setting option directly
                 $this->options[$key] = $value;
@@ -299,31 +321,35 @@ final class HttpBasicAuthentication implements MiddlewareInterface
     /**
      * Set path where middleware should bind to.
      *
-     * @param string|string[] $path
-     *
-     * @phpstan-ignore method.unused
+     * @param list<string>|string $path
      */
     private function path($path): void
     {
-        $this->options['path'] = (array) $path;
+        if (is_string($path)) {
+            $path = [$path];
+        }
+
+        $this->options['path'] = $path;
     }
 
     /**
      * Set path which middleware ignores.
      *
-     * @param string[] $ignore
-     *
-     * @phpstan-ignore method.unused
+     * @param list<string>|string $ignore
      */
     private function ignore($ignore): void
     {
-        $this->options['ignore'] = (array) $ignore;
+        if (is_string($ignore)) {
+            $ignore = [$ignore];
+        }
+
+        $this->options['ignore'] = $ignore;
     }
 
     /**
      * Set the authenticator.
      *
-     * @phpstan-ignore method.unused
+     * @param AuthenticatorInterface $authenticator
      */
     private function authenticator(callable $authenticator): void
     {
@@ -333,9 +359,7 @@ final class HttpBasicAuthentication implements MiddlewareInterface
     /**
      * Set the users array.
      *
-     * @param string[] $users
-     *
-     * @phpstan-ignore method.unused
+     * @param User $users
      */
     private function users(array $users): void
     {
@@ -344,8 +368,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
 
     /**
      * Set the secure flag.
-     *
-     * @phpstan-ignore method.unused
      */
     private function secure(bool $secure): void
     {
@@ -356,8 +378,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
      * Set hosts where secure rule is relaxed.
      *
      * @param string[] $relaxed
-     *
-     * @phpstan-ignore method.unused
      */
     private function relaxed(array $relaxed): void
     {
@@ -366,8 +386,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
 
     /**
      * Set the handler which is called before other middlewares.
-     *
-     * @phpstan-ignore method.unused
      */
     private function before(Closure $before): void
     {
@@ -376,8 +394,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
 
     /**
      * Set the handler which is called after other middlewares.
-     *
-     * @phpstan-ignore method.unused
      */
     private function after(Closure $after): void
     {
@@ -386,8 +402,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
 
     /**
      * Set the handler which is if authentication fails.
-     *
-     * @phpstan-ignore method.unused
      */
     private function error(callable $error): void
     {
@@ -398,8 +412,6 @@ final class HttpBasicAuthentication implements MiddlewareInterface
      * Set the rules.
      *
      * @param RuleInterface[] $rules
-     *
-     * @phpstan-ignore method.unused
      */
     private function rules(array $rules): void
     {
